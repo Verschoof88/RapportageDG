@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rapportage De Wijngaard</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700;900&display=swap" rel="stylesheet">
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js" crossorigin></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js" crossorigin></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/prop-types/15.8.1/prop-types.min.js" crossorigin></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/recharts/2.12.3/Recharts.min.js" crossorigin></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.10/babel.min.js" crossorigin></script>
+
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .logo-print { display: none; }
+        
+        @media print {
+            @page { size: A4; margin: 15mm; }
+            body { background-color: white !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; color: #1F2937; font-size: 12px; }
+            .no-print { display: none !important; }
+            .print-only { display: block !important; width: 100% !important; }
+            .page-break { page-break-before: always; }
+            .avoid-break { break-inside: avoid; page-break-inside: avoid; }
+            
+            .logo-screen { display: none !important; }
+            .logo-print { display: block !important; }
+
+            h1 { font-size: 2.2rem !important; color: #00685e !important; }
+            h2 { font-size: 1.6rem !important; color: #00685e !important; border-bottom: 2px solid #00685e; margin-top: 30px; margin-bottom: 20px; }
+            
+            .feedback-box { background-color: #F0FDF4 !important; border-left: 6px solid #9dc62d !important; padding: 20px !important; margin-top: 30px; }
+            
+            .recharts-wrapper { width: 100% !important; height: auto !important; }
+            .recharts-bar-rectangle { print-color-adjust: exact; }
+        }
+        .print-only { display: none; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-800">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect } = React;
+        const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, LabelList, RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar } = window.Recharts;
+
+        // --- KLEURENPALET ---
+        const GROUP_COLORS = ['#00685e', '#9dc62d', '#cf1f43', '#e67e22', '#3498db', '#f1c40f', '#8e44ad'];
+
+        // --- TEKST GENERATOR (MET AFRONDING) ---
+        const generateSmartFeedback = (name, scores, isGroup) => {
+            const sortedScores = Object.entries(scores)
+                .map(([k, v]) => ({ subject: k.replace(/^Score\s+/i, ''), score: parseFloat(v) }))
+                .filter(item => !isNaN(item.score))
+                .sort((a, b) => b.score - a.score);
+
+            if (sortedScores.length === 0) return `Geen cijfers beschikbaar.`;
+
+            const top1 = sortedScores[0];
+            const top2 = sortedScores.length > 1 ? sortedScores[1] : null;
+            const low1 = sortedScores[sortedScores.length - 1];
+
+            const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+            if (isGroup) {
+                return `**Groepsanalyse ${name}**\n\n` +
+                `Als we naar de resultaten van de groep kijken, zien we een duidelijk sterk punt bij **${top1.subject}**. De groep haalt hier gemiddeld een ${top1.score.toFixed(1)}. Dit is een mooie basis om op verder te bouwen.\n\n` +
+                (top2 ? `Ook op het gebied van **${top2.subject}** scoort de groep ruim voldoende (${top2.score.toFixed(1)}). ` : "") + 
+                `\n\nEen punt waar we de komende tijd extra aandacht aan kunnen besteden is **${low1.subject}** (${low1.score.toFixed(1)}). Door hier klassikaal mee te oefenen, kunnen we de vaardigheden van de hele groep naar een hoger niveau tillen.`;
+            }
+
+            const intros = [
+                `Hoi ${name}, we hebben gekeken naar je digitale vaardigheden en er vallen een paar mooie dingen op!`,
+                `Beste ${name}, wat goed dat je de vragenlijst hebt ingevuld. Hieronder lees je hoe je ervoor staat.`,
+                `Hallo ${name}, hier is jouw persoonlijke overzicht voor Digitale Geletterdheid.`,
+                `Ha ${name}, leuk dat je benieuwd bent naar je resultaten! Laten we eens kijken.`,
+                `Dag ${name}, bedankt voor het meedoen. Dit is wat er uit jouw antwoorden naar voren komt:`
+            ];
+
+            const highPhrases = [
+                `Allereerst een groot compliment voor **${top1.subject}**. Je scoort hier een ${top1.score.toFixed(1)}! Dat laat zien dat je dit onderwerp echt goed in de vingers hebt.`,
+                `Je blinkt echt uit in **${top1.subject}** met een prachtige ${top1.score.toFixed(1)}. Super gedaan!`,
+                `Het is duidelijk dat **${top1.subject}** jou goed ligt. Met een ${top1.score.toFixed(1)} ben je hier heel sterk in.`,
+                `Wat meteen opvalt is je score voor **${top1.subject}**: een ${top1.score.toFixed(1)}. Daar mag je trots op zijn!`,
+                `Je hebt heel goed gescoord op **${top1.subject}** (${top1.score.toFixed(1)}). Dit is echt jouw sterke punt.`
+            ];
+
+            let midPhrase = "";
+            if (top2 && top2.score >= 6) {
+                midPhrase = pick([
+                    `Daarnaast gaat **${top2.subject}** je ook goed af (${top2.score.toFixed(1)}).`,
+                    `Ook op het vlak van **${top2.subject}** laat je zien dat je het snapt (${top2.score.toFixed(1)}).`,
+                    `Verder scoor je een nette voldoende voor **${top2.subject}** (${top2.score.toFixed(1)}).`,
+                    `Ook je inzicht in **${top2.subject}** is prima in orde met een ${top2.score.toFixed(1)}.`,
+                    `Op het gebied van **${top2.subject}** sta je er ook goed voor (${top2.score.toFixed(1)}).`
+                ]);
+            }
+
+            let advicePhrase = "";
+            if (low1.subject !== top1.subject) {
+                if (low1.score < 5.5) {
+                    advicePhrase = pick([
+                        `Er is ook nog iets waar je in kunt groeien: **${low1.subject}**. Je haalt nu een ${low1.score.toFixed(1)}. Het zou goed zijn om daar nog eens extra naar te kijken.`,
+                        `Een puntje van aandacht is **${low1.subject}** (${low1.score.toFixed(1)}). Als je hier nog wat mee oefent, ga je zeker vooruit!`,
+                        `Voor **${low1.subject}** scoor je een ${low1.score.toFixed(1)}. Misschien kun je de leraar vragen om hier nog wat uitleg over te geven?`
+                    ]);
+                } else if (low1.score < 7) {
+                    advicePhrase = pick([
+                        `Je scoort voldoende op **${low1.subject}** (${low1.score.toFixed(1)}), maar hier liggen nog kansen om jezelf verder te verbeteren.`,
+                        `Bij **${low1.subject}** haal je een ${low1.score.toFixed(1)}. Dat is prima, maar je kunt hier vast nog in groeien.`,
+                        `Op **${low1.subject}** scoor je een ${low1.score.toFixed(1)}. Goed bezig, en met een beetje oefening wordt dit nog hoger.`
+                    ]);
+                } else {
+                    advicePhrase = `Eigenlijk heb je geen zwakke punten! Zelfs je laagste score voor **${low1.subject}** is nog steeds een ${low1.score.toFixed(1)}.`;
+                }
+            }
+
+            const outros = [
+                "Ga zo door, je bent goed op weg!",
+                "Blijf lekker nieuwsgierig en blijf oefenen!",
+                "Een mooi resultaat om trots op te zijn.",
+                "Je bent goed bezig met je digitale skills!",
+                "Succes met het verder ontdekken van de digitale wereld."
+            ];
+
+            return `${pick(intros)}\n\n${pick(highPhrases)} ${midPhrase}\n\n${advicePhrase}\n\n${pick(outros)}`;
+        };
+
+        // --- CSV PARSER ---
+        function parseCSV(text) {
+            const rows = [];
+            let currentRow = [];
+            let currentVal = '';
+            let inQuotes = false;
+            
+            const semiCount = (text.substring(0, 500).match(/;/g) || []).length;
+            const commaCount = (text.substring(0, 500).match(/,/g) || []).length;
+            const separator = semiCount > commaCount ? ';' : ',';
+
+            for (let i = 0; i < text.length; i++) {
+                const char = text[i];
+                const nextChar = text[i + 1];
+
+                if (char === '"') {
+                    if (inQuotes && nextChar === '"') { currentVal += '"'; i++; } 
+                    else { inQuotes = !inQuotes; }
+                } 
+                else if (char === separator && !inQuotes) {
+                    currentRow.push(currentVal.trim());
+                    currentVal = '';
+                } 
+                else if ((char === '\n' || char === '\r') && !inQuotes) {
+                    if (currentVal.length > 0 || currentRow.length > 0) {
+                        currentRow.push(currentVal.trim());
+                        rows.push(currentRow);
+                        currentRow = [];
+                        currentVal = '';
+                    }
+                    if (char === '\r' && nextChar === '\n') i++;
+                } 
+                else { currentVal += char; }
+            }
+            if (currentVal || currentRow.length > 0) {
+                currentRow.push(currentVal.trim());
+                rows.push(currentRow);
+            }
+
+            if (rows.length < 2) return { headers: [], data: [] };
+
+            const headers = rows[0].map(h => h.replace(/^"|"$/g, '').trim());
+            const data = rows.slice(1).map(row => {
+                if (row.length < headers.length) return null;
+                const obj = {};
+                headers.forEach((h, index) => {
+                    let val = row[index];
+                    if (typeof val === 'string') {
+                        val = val.replace(/^"|"$/g, '').trim();
+                        if (val.match(/^-?\d+(,\d+)?$/)) val = val.replace(',', '.');
+                    }
+                    if (val !== "" && !isNaN(val)) obj[h] = parseFloat(val);
+                    else obj[h] = val;
+                });
+                return obj;
+            }).filter(item => item !== null);
+
+            return { headers, data };
+        }
+
+        const FileUpload = ({ label, onDataLoaded, setLoading }) => {
+            const handleFile = (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                setLoading(true);
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    try {
+                        const content = ev.target.result.replace(/^\uFEFF/, '');
+                        const { headers, data } = parseCSV(content);
+                        if (data.length === 0) alert("Bestand lijkt leeg.");
+                        else onDataLoaded(headers, data);
+                    } catch (e) { console.error(e); alert("Fout bij lezen bestand."); }
+                    setLoading(false);
+                };
+                reader.readAsText(file);
+            };
+            return (
+                <div className="border-2 border-dashed border-slate-300 rounded-xl p-6 text-center hover:border-primary cursor-pointer bg-white transition-colors flex flex-col justify-center items-center h-full">
+                    <p className="font-bold text-slate-600 text-sm mb-2">{label}</p>
+                    <input type="file" accept=".csv" className="hidden" id={label} onChange={handleFile} />
+                    <label htmlFor={label} className="block mt-1 bg-[#00685e] text-white py-2 px-6 rounded-lg font-bold cursor-pointer hover:bg-opacity-90 text-sm shadow-md">Kies bestand</label>
+                </div>
+            );
+        };
+
+        const ChartsView = ({ data, selectedRow, type, columns, title, isPrint = false, printWidth = 700, competencyCount = 5 }) => {
+            if (!columns || !columns.length) return null;
+
+            // 1. VERTICALE STAAF (Competenties)
+            if (type === 'summary-bar') {
+                const barData = columns.map((c, index) => ({
+                    name: c.replace(/^Score\s+/i, ''),
+                    Score: Number(selectedRow?.[c] || 0),
+                    Percentage: Math.round(Number(selectedRow?.[c] || 0) * 10) + '%',
+                    color: GROUP_COLORS[index % GROUP_COLORS.length]
+                }));
+
+                const width = isPrint ? printWidth : undefined;
+                const height = isPrint ? 350 : 400;
+
+                const Content = (
+                    <BarChart width={width} height={height} data={barData} margin={{top: 20, right: 30, left: 20, bottom: 80}}>
+                        <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                        <XAxis dataKey="name" tick={{fontSize: 10, fontWeight: 700}} interval={0} angle={-45} textAnchor="end" height={80} />
+                        <YAxis domain={[0, 10]} hide />
+                        {!isPrint && <Tooltip cursor={{fill: '#f1f5f9'}} />}
+                        <Bar isAnimationActive={false} dataKey="Score" radius={[20, 20, 0, 0]} barSize={40}>
+                            {barData.map((entry, index) => (
+                                <Cell key={`cell-${index}`} fill={entry.color} />
+                            ))}
+                            <LabelList dataKey="Percentage" position="top" style={{ fill: '#333', fontSize: '12px', fontWeight: 'bold' }} />
+                        </Bar>
+                    </BarChart>
+                );
+
+                return (
+                    <div className="w-full avoid-break">
+                        <h3 className="text-center font-bold mb-4 text-slate-400 text-xs uppercase tracking-widest">{title}</h3>
+                        <div style={{ height: `${height}px`, width: isPrint ? `${printWidth}px` : '100%', margin: '0 auto' }}>
+                            {isPrint ? Content : <ResponsiveContainer width="100%" height="100%">{Content}</ResponsiveContainer>}
+                        </div>
+                    </div>
+                );
+            }
+
+            // 2. RADAR CHART (Details)
+            if (type === 'detail-radar') {
+                const radarData = columns.map(c => {
+                    let label = c.replace(/[\r\n]+/g, " ");
+                    label = label.replace("Hoe goed kun jij ", "").replace("Hoe goed ", "");
+                    label = label.length > 25 ? label.substring(0, 25) + '...' : label;
+                    return {
+                        subject: label,
+                        A: Number(selectedRow?.[c] || 0),
+                        fullMark: 10
+                    };
+                });
+
+                const height = 500;
+                
+                const Content = (
+                    <RadarChart width={isPrint ? 700 : undefined} height={height} cx="50%" cy="50%" outerRadius={isPrint ? "75%" : "65%"} data={radarData}>
+                        <PolarGrid stroke="#e5e7eb" />
+                        <PolarAngleAxis dataKey="subject" tick={{fontSize: 10, fontWeight: 600, fill: '#374151'}} />
+                        <PolarRadiusAxis angle={30} domain={[0, 10]} tick={false} axisLine={false} />
+                        <Radar isAnimationActive={false} name="Score" dataKey="A" stroke="#00685e" strokeWidth={2} fill="#00685e" fillOpacity={0.4} />
+                        {!isPrint && <Tooltip />}
+                    </RadarChart>
+                );
+
+                return (
+                    <div className="w-full flex justify-center avoid-break">
+                        <div style={{ height: `${height}px`, width: isPrint ? '700px' : '100%' }}>
+                             {isPrint ? Content : <ResponsiveContainer width="100%" height="100%">{Content}</ResponsiveContainer>}
+                        </div>
+                    </div>
+                );
+            }
+            
+            // 3. HORIZONTALE BAR (Details - Gekleurd met 3-6-4-4-4 verdeling)
+            if (type === 'detail-bar') {
+                const getQuestionColor = (index) => {
+                    if (index < 3) return GROUP_COLORS[0]; // Donkergroen (3)
+                    if (index < 9) return GROUP_COLORS[1]; // Lichtgroen (6)
+                    if (index < 13) return GROUP_COLORS[2]; // Rood (4)
+                    if (index < 17) return GROUP_COLORS[3]; // Oranje (4)
+                    return GROUP_COLORS[4]; // Blauw (Rest)
+                };
+
+                const barData = columns.map((col, index) => {
+                    const color = getQuestionColor(index);
+                    let shortLabel = col.replace(/[\r\n]+/g, " ").replace("Hoe goed kun jij ", "").replace("Hoe goed ", "");
+                    if (shortLabel.length > 70) shortLabel = shortLabel.substring(0, 70) + "...";
+
+                    return {
+                        name: shortLabel,
+                        Score: Number(selectedRow?.[col] || 0),
+                        color: color
+                    };
+                });
+
+                const chartHeight = Math.max(500, barData.length * 35); 
+                
+                const Content = (
+                    <BarChart layout="vertical" width={isPrint ? 700 : undefined} height={chartHeight} data={barData} margin={{top: 5, right: 30, left: 10, bottom: 5}}>
+                        <CartesianGrid strokeDasharray="3 3" horizontal={true} vertical={false} />
+                        <XAxis type="number" domain={[0, 10]} hide />
+                        <YAxis type="category" dataKey="name" width={300} tick={{fontSize: 10, fontWeight: 600}} />
+                        {!isPrint && <Tooltip cursor={{fill: '#f1f5f9'}} />}
+                        <Bar isAnimationActive={false} dataKey="Score" barSize={18} radius={[0, 4, 4, 0]}>
+                            {barData.map((entry, index) => (
+                                <Cell key={`cell-${index}`} fill={entry.color} />
+                            ))}
+                            <LabelList dataKey="Score" position="right" style={{ fill: '#333', fontSize: '11px', fontWeight: 'bold' }} />
+                        </Bar>
+                    </BarChart>
+                );
+
+                return (
+                    <div className="w-full avoid-break">
+                        <h3 className="text-center font-bold mb-4 text-slate-400 text-xs uppercase tracking-widest">{title}</h3>
+                        <div style={{ width: isPrint ? '700px' : '100%', height: `${chartHeight}px`, margin: '0 auto' }}>
+                             {isPrint ? Content : <ResponsiveContainer width="100%" height="100%">{Content}</ResponsiveContainer>}
+                        </div>
+                    </div>
+                );
+            }
+            return null;
+        };
+
+        const App = () => {
+            const [isLoggedIn, setIsLoggedIn] = useState(false);
+            const [password, setPassword] = useState("");
+            const [dashData, setDashData] = useState([]);
+            const [formData, setFormData] = useState([]);
+            const [headers, setHeaders] = useState([]);
+            const [selectedGroup, setSelectedGroup] = useState("");
+            const [selectedStudent, setSelectedStudent] = useState("");
+            const [feedback, setFeedback] = useState(""); 
+            const [loading, setLoading] = useState(false);
+            
+            const checkPassword = (e) => {
+                e.preventDefault();
+                if(password.toLowerCase() === "wijngaard") setIsLoggedIn(true);
+                else alert("Wachtwoord onjuist");
+            };
+
+            const groupCol = useMemo(() => {
+                if (dashData.length === 0) return null;
+                const keys = Object.keys(dashData[0]);
+                return keys.find(k => k.toLowerCase().includes('groep')) || null;
+            }, [dashData]);
+
+            // --- VERBETERDE NAAM-ZOEKER ---
+            const findNameCol = (data, keys) => {
+                if (!keys || !data || data.length === 0) return null;
+                
+                const candidates = keys.filter(k => {
+                    const low = k.toLowerCase();
+                    return low.includes('naam') || low.includes('leerling');
+                });
+
+                let bestCol = null;
+                let maxUnique = 0;
+
+                candidates.forEach(col => {
+                    const uniqueValues = new Set(data.map(r => r[col]).filter(v => v && v.toString().trim() !== ""));
+                    if (uniqueValues.size > maxUnique) {
+                        maxUnique = uniqueValues.size;
+                        bestCol = col;
+                    }
+                });
+
+                return bestCol;
+            };
+
+            const nameColDash = useMemo(() => findNameCol(dashData, dashData[0] ? Object.keys(dashData[0]) : []), [dashData]);
+            const nameColForm = useMemo(() => findNameCol(formData, headers), [formData, headers]);
+
+            const groups = useMemo(() => {
+                if (!groupCol) return [];
+                const g = new Set();
+                dashData.forEach(r => { 
+                    const val = r[groupCol];
+                    // FILTER: Verwijder tijdstippen, datums en lege waarden
+                    if(val) {
+                        const sVal = val.toString().trim();
+                        if (sVal !== "" && !sVal.match(/(\d{1,2}:\d{2}|202\d)/)) {
+                            g.add(sVal); 
+                        }
+                    }
+                });
+                return Array.from(g).sort();
+            }, [dashData, groupCol]);
+
+            const students = useMemo(() => {
+                if (!nameColDash) return [];
+                let filtered = dashData;
+                if (selectedGroup && groupCol) filtered = dashData.filter(r => r[groupCol] === selectedGroup);
+                const s = new Set();
+                filtered.forEach(r => { if(r[nameColDash]) s.add(r[nameColDash]); });
+                return Array.from(s).sort();
+            }, [dashData, selectedGroup, groupCol, nameColDash]);
+
+            // --- UNIVERSELE KOLOM SELECTIE ---
+            const isMetadata = (key) => {
+                if (!key) return true;
+                const k = key.toLowerCase();
+                if (k === 'id') return true; 
+                return k.includes('naam') || 
+                       k.includes('groep') || 
+                       k.includes('klas') || 
+                       k.includes('leerling') || 
+                       k.includes('tijd') || 
+                       k.includes('email') || 
+                       k.includes('e-mail') || 
+                       k.includes('begintijd') ||
+                       k.includes('gemiddeld') ||
+                       k.includes('totaal');
+            };
+
+            const currentData = useMemo(() => {
+                const summaryCols = dashData[0] ? Object.keys(dashData[0]).filter(k => k && k.trim() !== '' && !isMetadata(k)) : [];
+                const detailCols = headers.filter(h => h && h.trim() !== '' && !isMetadata(h) && !h.toLowerCase().includes('score'));
+
+                if (selectedStudent && nameColDash && nameColForm) {
+                    return {
+                        title: selectedStudent, isGroup: false,
+                        dash: dashData.find(r => r[nameColDash] === selectedStudent),
+                        form: formData.find(r => r[nameColForm] === selectedStudent),
+                        summaryCols, detailCols
+                    };
+                }
+                if (selectedGroup && groupCol && nameColDash && nameColForm) {
+                    const groupDash = dashData.filter(r => r[groupCol] === selectedGroup);
+                    const groupNames = groupDash.map(r => r[nameColDash]);
+                    const groupForm = formData.filter(r => groupNames.includes(r[nameColForm]));
+                    
+                    const calcAvg = (dataArr, cols) => {
+                        const avgs = {};
+                        cols.forEach(col => {
+                            const validVals = dataArr.map(r => parseFloat(r[col])).filter(n => !isNaN(n));
+                            avgs[col] = validVals.length ? (validVals.reduce((a,b) => a+b, 0) / validVals.length).toFixed(1) : 0;
+                        });
+                        return avgs;
+                    };
+                    return {
+                        title: `Groep ${selectedGroup}`, isGroup: true,
+                        dash: calcAvg(groupDash, summaryCols), form: calcAvg(groupForm, detailCols),
+                        summaryCols, detailCols
+                    };
+                }
+                return { title: "", isGroup: false, dash: null, form: null, summaryCols, detailCols };
+            }, [selectedStudent, selectedGroup, dashData, formData, headers, groupCol, nameColDash, nameColForm]);
+
+            useEffect(() => { setFeedback(""); }, [selectedStudent, selectedGroup]);
+
+            const handleSmartFeedback = () => {
+                if (!currentData.dash) return;
+                setFeedback(generateSmartFeedback(currentData.title, currentData.dash, currentData.isGroup));
+            };
+
+            const resetApp = () => {
+                if(confirm("Opnieuw beginnen?")) {
+                    setDashData([]); setFormData([]); setHeaders([]); setSelectedGroup(""); setSelectedStudent("");
+                }
+            };
+
+            const competencyCount = currentData.summaryCols.length;
+
+            if (!isLoggedIn) {
+                return (
+                    <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+                        <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md text-center border border-slate-100">
+                            <img src="Wijngaard DG.png" className="h-24 w-auto mx-auto mb-6 object-contain" onError={(e)=>e.target.style.display='none'}/>
+                            <h1 className="text-2xl font-black text-primary mb-2">Docenten Inlog</h1>
+                            <form onSubmit={checkPassword} className="flex flex-col gap-4">
+                                <input type="password" placeholder="Wachtwoord" className="p-3 border border-slate-300 rounded-xl text-center" value={password} onChange={(e)=>setPassword(e.target.value)} autoFocus />
+                                <button type="submit" className="bg-[#00685e] text-white py-3 rounded-xl font-bold hover:bg-opacity-90">Inloggen</button>
+                            </form>
+                        </div>
+                    </div>
+                );
+            }
+
+            return (
+                <div className="min-h-screen pb-10 bg-slate-50">
+                    <header className="bg-white border-b border-slate-200 p-4 sticky top-0 z-50 no-print shadow-sm flex flex-col md:flex-row justify-between items-center gap-4">
+                        <div className="flex items-center gap-3">
+                            <img src="Wijngaard DG.png" alt="Logo" className="h-14 w-auto object-contain logo-screen" onError={(e) => e.target.style.display = 'none'} />
+                            <div>
+                                <h1 className="font-black text-lg text-primary leading-tight">Rapportage Tool</h1>
+                                <span className="text-xs font-bold text-secondary block">De Wijngaard</span>
+                            </div>
+                        </div>
+
+                        <div className="flex gap-2 w-full md:w-auto">
+                            {dashData.length > 0 ? (
+                                <>
+                                    <select className="bg-slate-100 border border-slate-200 p-2 rounded-lg font-bold text-sm text-slate-700" value={selectedGroup} onChange={e => { setSelectedGroup(e.target.value); setSelectedStudent(""); }}>
+                                        <option value="">-- Alle Groepen --</option>
+                                        {groups.map(g => <option key={g} value={g}>{g}</option>)}
+                                    </select>
+                                    <select className="bg-slate-100 border border-slate-200 p-2 rounded-lg font-bold text-sm text-slate-700 flex-grow" value={selectedStudent} onChange={e => setSelectedStudent(e.target.value)}>
+                                        <option value="">-- {selectedGroup ? 'Kies Leerling' : 'Kies Leerling'} --</option>
+                                        {students.map(n => <option key={n} value={n}>{n}</option>)}
+                                    </select>
+                                    <button onClick={() => window.print()} className="bg-[#00685e] text-white px-4 py-2 rounded-lg font-bold text-sm hover:bg-opacity-90 flex items-center gap-2 shadow-md">PDF</button>
+                                    <button onClick={resetApp} className="bg-red-500 text-white px-3 py-2 rounded-lg font-bold shadow-md">🔄</button>
+                                </>
+                            ) : <span className="text-slate-400 font-bold italic text-sm">Upload data om te beginnen</span>}
+                        </div>
+                    </header>
+
+                    <main className="max-w-6xl mx-auto p-6 no-print">
+                        {dashData.length === 0 ? (
+                            <div className="text-center mt-6 bg-white p-8 rounded-2xl shadow-sm border border-slate-100">
+                                <h2 className="text-2xl font-black mb-4 text-primary">Welkom</h2>
+                                <p className="text-slate-600 mb-6">Upload je CSV bestanden om te beginnen.</p>
+                                <div className="grid grid-cols-2 gap-6 h-48">
+                                    <FileUpload label="1. Formulier Data (Vragen)" onDataLoaded={(h, d) => {setHeaders(h); setFormData(d);}} setLoading={setLoading} />
+                                    <FileUpload label="2. Dashboard Data (met Scores)" onDataLoaded={(h, d) => setDashData(d)} setLoading={setLoading} />
+                                </div>
+                                {loading && <p className="text-primary font-bold mt-4 animate-pulse">Bezig met laden...</p>}
+                            </div>
+                        ) : (!groupCol) ? (
+                            <div className="text-center py-20 text-red-500 bg-white rounded-3xl border-2 border-red-100">
+                                <h3 className="font-bold text-xl mb-2">Geen groepen gevonden!</h3>
+                                <p>We kunnen de kolom 'Groep' of 'Klas' niet vinden.</p>
+                                <button onClick={resetApp} className="mt-4 bg-red-500 text-white px-4 py-2 rounded font-bold">Probeer opnieuw</button>
+                            </div>
+                        ) : (!selectedStudent && !selectedGroup) ? (
+                            <div className="text-center py-24 text-slate-400 font-bold border-2 border-dashed border-slate-200 rounded-3xl bg-white mt-8">Kies een groep of leerling</div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mt-6">
+                                {/* BOVEN: BAR + FEEDBACK */}
+                                <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100">
+                                    <ChartsView type="summary-bar" title={currentData.isGroup ? "Groepsprofiel" : "Competentie Profiel"} data={dashData} selectedRow={currentData.dash} columns={currentData.summaryCols} />
+                                </div>
+                                <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 flex flex-col">
+                                    <div className="flex justify-between items-center mb-4">
+                                        <h3 className="font-black text-slate-400 text-xs uppercase tracking-widest">Feedback</h3>
+                                        <button onClick={handleSmartFeedback} className="text-xs px-3 py-1 rounded-full font-bold bg-[#9dc62d] text-white hover:bg-opacity-90 shadow-sm border border-slate-200">✨ Genereer Tekst</button>
+                                    </div>
+                                    <textarea className="w-full h-48 p-3 border border-slate-200 rounded-xl text-sm outline-none resize-none text-slate-700 bg-slate-50" placeholder="Typ of genereer..." value={feedback} onChange={(e) => setFeedback(e.target.value)}></textarea>
+                                </div>
+                                
+                                {/* MIDDEN: RADAR CHART (Detail Vragen) */}
+                                <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 md:col-span-2">
+                                    <ChartsView type="detail-radar" title="Vragen Spinnenweb" data={formData} selectedRow={currentData.form} columns={currentData.detailCols} />
+                                </div>
+
+                                {/* ONDER: HORIZONTALE BAR CHART (Detail Vragen - Gekleurd) */}
+                                <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-100 md:col-span-2">
+                                    <ChartsView type="detail-bar" title="Vragen Detailoverzicht" data={formData} selectedRow={currentData.form} columns={currentData.detailCols} competencyCount={competencyCount} />
+                                </div>
+                            </div>
+                        )}
+                    </main>
+
+                    {/* PDF LAYOUT */}
+                    <div className="print-only p-8 max-w-[210mm] mx-auto bg-white">
+                        <div className="border-b-2 border-primary pb-3 mb-4 flex justify-between items-end avoid-break">
+                            <div className="flex items-center gap-4">
+                                <img src="Wijngaard NM.png" alt="Logo" className="h-20 w-auto object-contain logo-print" />
+                                <div>
+                                    <h1 className="text-3xl font-black mb-0 text-primary leading-none">{currentData.title}</h1>
+                                    <p className="text-secondary font-bold text-xs uppercase tracking-widest mt-1">Rapportage Digitale Geletterdheid</p>
+                                </div>
+                            </div>
+                            <div className="text-slate-500 font-medium text-xs">Datum: {new Date().toLocaleDateString('nl-NL')}</div>
+                        </div>
+
+                        {/* PDF PAGINA 1: OVERZICHT (Boven) + FEEDBACK (Onder) */}
+                        <div className="section-container mb-6 avoid-break">
+                            <ChartsView isPrint={true} printWidth={700} type="summary-bar" title="Competenties" data={dashData} selectedRow={currentData.dash} columns={currentData.summaryCols} />
+                        </div>
+
+                        {feedback && (
+                            <div className="bg-slate-50 p-4 rounded-xl border-l-4 border-secondary feedback-box mb-6 section-container avoid-break">
+                                <h4 className="font-bold text-xs uppercase text-primary mb-2 tracking-widest">Feedback</h4>
+                                <div className="text-xs leading-relaxed text-slate-800 whitespace-pre-line text-left">
+                                    {feedback.split('**').map((part, i) => i % 2 === 1 ? <strong key={i}>{part}</strong> : part)}
+                                </div>
+                            </div>
+                        )}
+
+                        <div className="page-break"></div>
+
+                        {/* PDF PAGINA 2: RADAR (Vragen) */}
+                        <div className="mb-6 section-container text-center avoid-break">
+                            <h2 className="text-lg font-black mb-4 text-primary border-b border-slate-200 pb-1">Vragen Spinnenweb</h2>
+                            <ChartsView isPrint={true} printWidth={700} type="detail-radar" title="" data={formData} selectedRow={currentData.form} columns={currentData.detailCols} />
+                        </div>
+
+                        <div className="page-break"></div>
+
+                        {/* PDF PAGINA 3: DETAIL BAR (Vragen) */}
+                        <div className="mt-8">
+                            <h2 className="text-lg font-black mb-4 text-primary border-b border-slate-200 pb-1">Gedetailleerd Overzicht</h2>
+                            <ChartsView isPrint={true} printWidth={700} type="detail-bar" title="" data={formData} selectedRow={currentData.form} columns={currentData.detailCols} competencyCount={competencyCount} />
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
